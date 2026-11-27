@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Laundry teleoperation</title>
+<style>body{max-width:50rem;margin:8vh auto;padding:1rem;font:18px/1.5 system-ui;background:#f5f4ee;color:#183831}button{font:inherit;padding:.5em;margin:.2em}pre{white-space:pre-wrap}</style>
+<h1>Demonstration station</h1><p>Hold Space to follow both grips. Release to hold. While following, press A / S to open / close the left gripper and K / L for the right.</p>
+<button id="record">Start episode</button><button id="finish">Finish episode</button><pre id="status">Connecting…</pre>
+<script>
+const ws=new WebSocket('ws://'+location.host+'/console');let held=false;
+function send(s){if(ws.readyState===1)ws.send(s)}
+function release(){held=false;send('hold')}
+window.onblur=release; document.onvisibilitychange=()=>{if(document.hidden)release()};
+window.onkeydown=e=>{if(e.code==='Space')e.preventDefault();if(e.repeat)return;
+if(e.code==='Space'){held=true;send('engage')}else if(held){const action={KeyA:'left-open',KeyS:'left-close',KeyK:'right-open',KeyL:'right-close'}[e.code];if(action)send(action)}};
+window.onkeyup=e=>{if(e.code==='Space')release()};
+record.onclick=()=>send('record');finish.onclick=()=>send('finish');
+setInterval(()=>send(held?'keep':'status'),100);
+ws.onmessage=e=>{let s=JSON.parse(e.data);document.getElementById('status').textContent=[s.backend+' mode',s.phone?'Phone connected':'Waiting for phone',s.tracking?'Both markers visible':'Tracking incomplete',s.state,'Episode: '+(s.episode||'idle'),...['left','right'].map(k=>k+' xyz: '+(s.poses?s.poses[k].slice(0,3).map(x=>x.toFixed(3)).join('  '):'waiting'))].join('\n')};
+ws.onclose=()=>document.getElementById('status').textContent='Console disconnected. Open this page on localhost and reload.';
+</script></html>

@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+episodes/
+robot.local.json
+.DS_Store
+ios/*.xcodeproj/
+ios/Info.plist
+DerivedData/

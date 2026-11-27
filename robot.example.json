@@ -1,0 +1,15 @@
+{
+  "url": "ws://REPLACE-WITH-VERIFIED-HOST:9090",
+  "phone_to_robot_rotation": [[1,0,0],[0,1,0],[0,0,1]],
+  "left": {
+    "feedback": "/left_arm/end_pose", "command": "/left_arm_cartesian_controller/pose_cmd",
+    "frame": "VERIFY_LEFT_FRAME", "gripper": "/left_gripper_controller/commands",
+    "open": null, "closed": null
+  },
+  "right": {
+    "feedback": "/right_arm/end_pose", "command": "/right_arm_cartesian_controller/pose_cmd",
+    "frame": "VERIFY_RIGHT_FRAME", "gripper": "/right_gripper_controller/commands",
+    "open": null, "closed": null
+  },
+  "observations": {}
+}
