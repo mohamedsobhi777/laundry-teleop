@@ -89,3 +89,44 @@ class StationTests(unittest.IsolatedAsyncioTestCase):
     async def test_disconnected_bridge_rejects_commands(self):
         with self.assertRaises(ValueError):
             await Bridge({},lambda *_:None).send(HANDS)
+
+
+class BridgeProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_feedback_and_target_pair_on_loopback(self):
+        from aiohttp import ClientSession, web
+        from aiohttp.test_utils import TestServer
+        inbox = asyncio.Queue()
+        async def handler(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            async for packet in ws:
+                msg = json.loads(packet.data)
+                if msg["op"] == "subscribe":
+                    await ws.send_json(dict(op="publish", topic=msg["topic"], msg={
+                        "header":{"frame_id":"base"}, "pose":{"position":dict.fromkeys("xyz",0),
+                        "orientation":dict(x=0,y=0,z=0,w=1)}}))
+                elif msg["op"] == "publish":
+                    await inbox.put(msg)
+            return ws
+        app = web.Application()
+        app.router.add_get("/", handler)
+        async with TestServer(app) as mock, ClientSession() as session:
+            conf = {s: dict(frame="base", feedback="/"+s+"/feedback", command="/"+s+"/command",
+                            gripper="/"+s+"/grip", open=0, closed=1) for s in SIDES}
+            conf["url"] = str(mock.make_url("/")).replace("http:", "ws:")
+            bridge = Bridge(conf, lambda *_:None)
+            listener = asyncio.create_task(bridge.listen(session))
+            try:
+                async with asyncio.timeout(2):
+                    while len(bridge.feedback) < 2:
+                        await asyncio.sleep(.01)
+                    self.assertEqual(bridge.measured(), HANDS)
+                    await bridge.send(HANDS)
+                    await bridge.grip("left", True)
+                    messages = [await inbox.get() for _ in range(3)]
+                    self.assertEqual([m["topic"] for m in messages], ["/left/command","/right/command","/left/grip"])
+                    self.assertEqual(messages[0]["msg"]["header"]["frame_id"], "base")
+                    self.assertEqual(messages[2]["msg"]["data"], [1])
+            finally:
+                listener.cancel()
+                await asyncio.gather(listener, return_exceptions=True)
