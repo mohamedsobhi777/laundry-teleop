@@ -27,3 +27,18 @@ Install Xcode with iOS 17+ support and XcodeGen. In ios/, run `xcodegen generate
 robot.example.json documents the bridge contract. Copy it to robot.local.json only when commissioning. Verify both pose command and feedback topic types (PoseStamped), frame IDs, open/closed values, and Cartesian controller mode. The template assumes a common axis convention for left and right poses. Measure the proper rotation from the ARKit world axes at session startup to those axes; identity is only an example. Recheck after restarting the camera session. For different arm base orientations, implement separate calibrations first. Configure observations as topic-to-ROS-type entries for robot images, joint states and gripper feedback; prefer compressed images. Preview is independent of this file.
 
 The optional station invocation is `python server.py --bind 0.0.0.0 --robot-config robot.local.json`. It connects to the configured rosbridge and requires fresh matching arm feedback. Targets are rate-limited to 0.10 m/s and 0.5 rad/s, within 0.30 m of each engagement position. Release, tracking loss, or a stale operator lease suppresses further targets. The physical controller must hold its last target; this requires independent verification, as do collision handling, joint limits and emergency stop. Left and right publishes are separate. A connection fault can interrupt a pair. Bridge commands and real camera recording have only been implemented against the documented contract; verify on the intended hardware. Robot commissioning and Apple signing are separate from the offline tests.
+
+## MuJoCo 4 dual-arm simulation
+
+From the project directory, install into the station environment and launch with:
+
+```sh
+.venv/bin/python -m pip install -r requirements-sim.txt
+# macOS interactive viewer
+.venv/bin/mjpython server.py --mujoco --viewer --bind 0.0.0.0
+# Linux desktop: .venv/bin/python server.py --mujoco --viewer --bind 0.0.0.0
+```
+
+With a uv-created environment use `uv pip install --python .venv/bin/python -r requirements-sim.txt`. For headless use omit --viewer and run the standard Python interpreter. Open http://127.0.0.1:8765 and check for **mujoco mode**. Give the browser keyboard focus for the clutch/gripper controls. The native viewer displays the same scene that receives the iPhone controls. The mapping assumes a stationary, upright iPhone: at session start phone right maps to robot −Y, up to +Z, and motion away from the camera to +X. Pair the phone and operate the console as in Desktop preview. Episodes include actual simulated joint coordinates at each station tick and measured gripper-base poses while following. Ctrl-C in the station terminal closes the session.
+
+`sim/artixon.xml` is a standalone MJCF with relative mesh paths. Its fixed arm bases, joint axes, limits, inertias and meshes were converted from X Square Robot’s [public X2Real assets](https://huggingface.co/datasets/x-square-robot/x2real-assets), specifically `art_assets/urdf/optimized/ex001/v00.05.03/ex001_6r_legacy.urdf` (SHA-256 `4bbcb2793fb5536647b1e881981794c3922d4bae5fbd54d312a140cf5680f817`). The vendor's license is in sim/LICENSE. The conversion uses the legacy H jaws and separate finger servos. It omits the gripper camera and motor linkage, uses simplified collision meshes for display, and adds a table, a starting posture, position servos and damped least-squares IK. Like the vendor benchmark the arm dynamics use zero gravity. Contacts are enabled between the arms and with the table; same-arm collisions are filtered. This mode models arm tracking and gripper motion only; cloth, force calibration and the physical unit’s gripper variant are unverified.

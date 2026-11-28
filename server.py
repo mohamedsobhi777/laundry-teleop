@@ -15,7 +15,10 @@ from control import Control, SIDES
 
 
 class Station:
-    def __init__(self, config=None, folder=Path("episodes")):
+    def __init__(self, config=None, folder=Path("episodes"), *, simulate=False, viewer=False):
+        if config and simulate:
+            raise ValueError("Select one backend")
+        self.mode = "robot" if config else "mujoco" if simulate else "preview"
         self.folder = folder
         self.file = None
         self.episode = None
@@ -33,8 +36,13 @@ class Station:
                     isinstance(arm[k], (int, float)) and np.isfinite(arm[k]) for k in ("open", "closed")
                 ):
                     raise ValueError(f"Configure verified {side} pose frame and gripper endpoints")
+        if simulate:
+            axes = np.array([[0., 0., -1.], [-1., 0., 0.], [0., 1., 0.]])
         self.control = Control(axes)
         self.backend = Bridge(config, self.record) if config else Preview()
+        if simulate:
+            from simulation import ArmSimulation
+            self.backend = ArmSimulation(viewer=viewer)
         self.key = secrets.token_urlsafe(18)
 
     def record(self, kind, data):
@@ -47,7 +55,7 @@ class Station:
         self.folder.mkdir(parents=True, exist_ok=True)
         self.episode = uuid4().hex
         self.file = (self.folder / (self.episode+".jsonl")).open("x", buffering=1)
-        self.record("begin", {"backend":"robot" if self.live else "preview"})
+        self.record("begin", {"backend":self.mode})
 
     def stop(self):
         if self.file:
@@ -89,7 +97,7 @@ class Station:
             measured = self.backend.measured()
         except ValueError:
             measured = None
-        return dict(backend="robot" if self.live else "preview", phone=self.phone,
+        return dict(backend=self.mode, phone=self.phone,
                     tracking=self.control.tracked is not None and time.monotonic()-self.control.seen < .35,
                     state=self.control.reason, poses=measured, episode=self.episode)
 
@@ -137,6 +145,9 @@ class Station:
             if self.control.anchor and time.monotonic()-self.lease > .35:
                 self.control.hold("Pedal timeout")
             target = self.control.targets(.05)
+            if self.mode == "mujoco":
+                self.backend.step()
+                self.record("simulation_state", self.backend.joints())
             if target:
                 try:
                     await asyncio.wait_for(self.backend.send(target), .15)
@@ -157,6 +168,8 @@ class Station:
                     job.cancel()
                 await asyncio.gather(*jobs, return_exceptions=True)
                 self.stop()
+                if self.mode == "mujoco":
+                    self.backend.close()
 
     def app(self):
         app = web.Application()
@@ -173,8 +186,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--robot-config", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--robot-config", type=Path)
+    modes.add_argument("--mujoco", action="store_true", help="Use the local dual-arm physics model")
+    parser.add_argument("--viewer", action="store_true", help="Show the native MuJoCo viewer")
     args = parser.parse_args()
-    station = Station(json.loads(args.robot_config.read_text()) if args.robot_config else None)
+    if args.viewer and not args.mujoco:
+        parser.error("--viewer requires --mujoco")
+    station = Station(json.loads(args.robot_config.read_text()) if args.robot_config else None,
+                      simulate=args.mujoco, viewer=args.viewer)
     print("iPhone pairing token:", station.key, flush=True)
     web.run_app(station.app(), host=args.bind, port=args.port)
